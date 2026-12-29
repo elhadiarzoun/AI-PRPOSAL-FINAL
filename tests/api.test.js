@@ -207,10 +207,126 @@ test("fetch-catalog appends view=totals and blocks non-Google hosts", async () =
   else process.env.APPS_SCRIPT_TOKEN = prevTok;
 });
 
-test("public/index.html inline script parses without syntax errors", () => {
+test("public/index.html renders lang, new, editor, saved screens and modal without ReferenceError", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
   const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length >= 2);
   const appScript = scripts[scripts.length - 1][1];
-  assert.doesNotThrow(() => new vm.Script(appScript, { filename: "public/index.html" }));
+
+  const store = new Map();
+  const elements = new Map();
+  const makeEl = () => ({
+    innerHTML: "",
+    textContent: "",
+    value: "",
+    disabled: false,
+    className: "",
+    src: "",
+    onload: null,
+    onerror: null,
+    classList: {
+      add() {},
+      remove() {},
+      toggle() {},
+    },
+    appendChild() {},
+    remove() {},
+  });
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Intl,
+    JSON,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Set,
+    Map,
+    RegExp,
+    Error,
+    Uint32Array,
+    URL,
+    Blob: class {},
+    FileReader: class {},
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    encodeURIComponent,
+    decodeURIComponent,
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+    window: {
+      location: { protocol: "https:", href: "" },
+      crypto: { getRandomValues: (arr) => { arr[0] = 123456; return arr; } },
+      open: () => {},
+      print: () => {},
+    },
+    navigator: { clipboard: { writeText: async () => {} } },
+    document: {
+      documentElement: { lang: "en", dir: "ltr" },
+      body: { appendChild() {}, removeChild() {} },
+      createElement: () => makeEl(),
+      getElementById: (id) => {
+        if (!elements.has(id)) elements.set(id, makeEl());
+        return elements.get(id);
+      },
+    },
+  };
+
+  vm.runInNewContext(appScript, sandbox, { filename: "public/index.html" });
+  const appState = vm.runInNewContext("state", sandbox);
+
+  // Verify every screen renders cleanly without throwing.
+  for (const lang of ["en", "ar"]) {
+    sandbox.chooseInitialLanguage(lang);
+    assert.ok(sandbox.document.getElementById("app-root").innerHTML.includes("generateProposal"));
+
+    appState.activeProposal = {
+      id: "prop-test",
+      refNumber: "PROP-2026-123456",
+      companyName: "ATC Group",
+      clientName: "Test Client",
+      clientPhone: "+201001234567",
+      sector: "Smart Home & Lighting",
+      currency: "EGP",
+      language: lang,
+      vatPercent: 14,
+      discountPercent: 10,
+      profitMargin: 20,
+      offerStatus: "Pending",
+      createdAt: "2026-12-29",
+      executiveSummary: "Summary",
+      scopeOfWork: ["Install"],
+      lineItems: [{ id: "r-1", itemCode: "SH-001", item: "Sensor", qty: 2, unit: "pcs", unitPrice: 1000, timeframeDays: 2 }],
+      timelineSummary: "2 days",
+      termsAndConditions: ["Net 30"],
+      source: "fallback",
+    };
+    appState.showMarginToClient = false;
+    sandbox.navigate("editor");
+    assert.ok(sandbox.document.getElementById("app-root").innerHTML.includes("PROP-2026-123456"));
+    assert.ok(!sandbox.document.getElementById("app-root").innerHTML.includes("margin-amount-cell"));
+
+    appState.showMarginToClient = true;
+    sandbox.render();
+    assert.ok(sandbox.document.getElementById("app-root").innerHTML.includes("margin-amount-cell"));
+    sandbox.recalculateTotalsUI();
+
+    appState.sentTotals = [
+      { date: "2026-12-29", time: "10:00", refNo: "PROP-2026-123456", clientName: "Test", currency: "EGP", totalAmount: 2500, offerStatus: "Won", sentVia: "WhatsApp/Email" },
+    ];
+    appState.savedProposals = [appState.activeProposal];
+    appState.totalsWebhookUrl = "https://script.google.com/macros/s/abc/exec";
+    sandbox.navigate("saved");
+    assert.ok(sandbox.document.getElementById("app-root").innerHTML.includes("syncTotalsFromGoogleSheet"));
+    assert.ok(sandbox.document.getElementById("app-root").innerHTML.includes("reviseSavedProposal"));
+
+    sandbox.openCatalogModal();
+  }
 });

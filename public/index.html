@@ -242,6 +242,7 @@
       COMPANY: 'ai_proposal_company_name',
       CATALOG_URL: 'ai_proposal_catalog_url',
       CATALOG_ITEMS: 'ai_proposal_catalog_items',
+      CATALOG_FILENAME: 'ai_proposal_catalog_filename',
       SAVED: 'ai_proposal_saved_list',
       TOTALS_LOG: 'ai_proposal_sent_totals',
       TOTALS_WEBHOOK: 'ai_proposal_totals_webhook',
@@ -2364,7 +2365,7 @@
 
       if (state.screen === 'editor' && state.activeProposal) {
         const d = state.activeProposal;
-        const { subtotal, vatPct, vatAmount, grandTotal, marginPct, profitAmount, totalDays } = computeProposalFinancials(d);
+        const { subtotal, discountPct, discountAmount, vatPct, vatAmount, grandTotal, marginPct, profitAmount, totalDays } = computeProposalFinancials(d);
 
         root.innerHTML = `
           <div class="mx-auto max-w-7xl w-full px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12">
@@ -2619,6 +2620,25 @@
         return;
       }
 
+      const totalsByCurrency = {};
+      state.sentTotals.forEach((r) => {
+        const cur = r.currency || 'EGP';
+        if (!totalsByCurrency[cur]) totalsByCurrency[cur] = { quoted: 0, won: 0, pending: 0, count: 0, wonCount: 0, decidedCount: 0 };
+        const amt = Number(r.totalAmount) || 0;
+        totalsByCurrency[cur].quoted += amt;
+        totalsByCurrency[cur].count += 1;
+        if (r.offerStatus === 'Won') {
+          totalsByCurrency[cur].won += amt;
+          totalsByCurrency[cur].wonCount += 1;
+          totalsByCurrency[cur].decidedCount += 1;
+        } else if (r.offerStatus === 'Lost') {
+          totalsByCurrency[cur].decidedCount += 1;
+        } else {
+          totalsByCurrency[cur].pending += amt;
+        }
+      });
+      const currencyKeys = Object.keys(totalsByCurrency);
+
       root.innerHTML = `
         <div class="mx-auto max-w-7xl w-full px-4 sm:px-6 py-8 sm:py-10 space-y-10">
           <!-- Sent Offers Totals Sheet Section -->
@@ -2629,11 +2649,30 @@
                 <p class="text-xs text-slate-500">${esc(t('totalsSub'))}</p>
               </div>
               <div class="flex flex-wrap gap-2">
+                ${state.totalsWebhookUrl ? `<button onclick="syncTotalsFromGoogleSheet()" class="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">${esc(t('syncTotalsBtn'))}</button>` : ''}
                 <button onclick="document.getElementById('upload-totals-file').click()" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">${esc(t('uploadTotCSV'))}</button>
                 <button onclick="downloadTotalsCSV()" class="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700">${esc(t('downloadTotCSV'))}</button>
                 <button onclick="downloadCatalogCSV()" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">${esc(t('downloadCatCSV'))}</button>
               </div>
             </div>
+
+            ${currencyKeys.length ? `
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                ${currencyKeys.map((cur) => {
+                  const k = totalsByCurrency[cur];
+                  const winRate = k.decidedCount ? Math.round((k.wonCount / k.decidedCount) * 100) : 0;
+                  return `
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5">
+                      <div class="flex items-center justify-between">
+                        <span class="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">${esc(cur)}</span>
+                        <span class="text-[11px] font-semibold text-slate-500">${esc(t('kpiWinRate'))}: ${winRate}%</span>
+                      </div>
+                      <div class="text-[11px] text-slate-500">${esc(t('kpiQuoted'))}: <span dir="ltr" class="font-bold text-slate-900 tabular-nums">${formatMoney(k.quoted, cur)}</span></div>
+                      <div class="text-[11px] text-emerald-700">${esc(t('kpiWon'))}: <span dir="ltr" class="font-bold tabular-nums">${formatMoney(k.won, cur)}</span></div>
+                      <div class="text-[11px] text-amber-700">${esc(t('kpiPending'))}: <span dir="ltr" class="font-bold tabular-nums">${formatMoney(k.pending, cur)}</span></div>
+                    </div>`;
+                }).join('')}
+              </div>` : ''}
 
             ${state.sentTotals.length === 0 ? `
               <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
