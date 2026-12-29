@@ -1,0 +1,13 @@
+{
+  "name": "ai-proposal-final",
+  "version": "2.0.0",
+  "private": true,
+  "description": "B2B SaaS AI Proposal Generator with upload-first pricing catalog template workflow, secure Apps Script proxy, and client-safe exports.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "node --check api/fetch-catalog.js && node --check api/generate-proposal.js && node --check api/log-offer.js && node --check lib/apps-script-token.js && node --check lib/rate-limit.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
